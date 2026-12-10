@@ -1,3 +1,11 @@
+import { existsSync } from 'node:fs';
+
+export function chromiumPath() {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  const fallback = '/ms-playwright/chromium-1194/chrome-linux/chrome';
+  return existsSync(fallback) ? fallback : undefined;
+}
+
 function install() {
   window.visitMetrics = { shift:[],long:[] };
   performance.setResourceTimingBufferSize(1500);
@@ -44,9 +52,9 @@ export async function windowOf(browser, small) {
   const session = await browser.newContext({ viewport:small ? { width:390,height:844 } : { width:1330,height:900 },
     isMobile:small, hasTouch:small, deviceScaleFactor:1, acceptDownloads:true });
   await session.addInitScript(install);
-  const page = await session.newPage();
+  let page = await session.newPage();
   page.setDefaultTimeout(9000);
-  const cdp = await session.newCDPSession(page);
+  let cdp = await session.newCDPSession(page);
   await cdp.send('Network.enable');
   await cdp.send('Network.clearBrowserCache');
   await cdp.send('Performance.enable');
@@ -58,7 +66,24 @@ export async function windowOf(browser, small) {
   await page.coverage.startJSCoverage({ resetOnNavigation:false });
   const errors = [];
   const phases = [];
-  page.on('pageerror',error => errors.push(error.message));
+  const attachErrors = target => target.on('pageerror',error => errors.push(error.message));
+  attachErrors(page);
+  async function reopen(url) {
+    try { await page.close(); } catch { /* 页面可能已由脚本关闭 */ }
+    page = await session.newPage();
+    page.setDefaultTimeout(9000);
+    attachErrors(page);
+    cdp = await session.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Performance.enable');
+    if (small) {
+      await cdp.send('Network.emulateNetworkConditions',{ offline:false,latency:65,
+        downloadThroughput:425000,uploadThroughput:155000 });
+      await cdp.send('Emulation.setCPUThrottlingRate',{ rate:3 });
+    }
+    if (url) await page.goto(url,{ waitUntil:'domcontentloaded' });
+    return page;
+  }
   async function phase(name,step,navigation = false) {
     const from = navigation ? 0 : await page.evaluate(() => {
       performance.clearResourceTimings();
@@ -97,5 +122,6 @@ export async function windowOf(browser, small) {
       runtime:runtime.metrics.filter(row => /^(ScriptDuration|TaskDuration|LayoutDuration|JSHeapUsedSize)$/.test(row.name)),
     };
   }
-  return { page,phase,report,offline:state => session.setOffline(state),close:() => session.close() };
+  return { get page() { return page; }, phase, report, reopen, errors, phases,
+    offline:state => session.setOffline(state),close:() => session.close() };
 }

@@ -24,6 +24,11 @@ export function openBook(path) {
   const current = () => JSON.parse(read.get().state);
   return {
     current,
+    receipt(ref) {
+      const row = find.get(ref);
+      if (!row) return null;
+      return { ref, request: JSON.parse(row.payload), result: JSON.parse(row.result) };
+    },
     write(id, raw) {
       requestId(id);
       const request = JSON.stringify(normalized(raw));
@@ -35,7 +40,7 @@ export function openBook(path) {
           db.exec('COMMIT');
           return { repeated: true, body: JSON.parse(known.result) };
         }
-        const { state, receipt } = apply(current(), raw);
+        const { state, receipt } = apply(current(), raw, id);
         set.run(JSON.stringify(state));
         append.run(id, request, JSON.stringify(receipt));
         db.exec('COMMIT');

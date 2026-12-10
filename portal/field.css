@@ -36,3 +36,15 @@ th { background:#e8eddf; white-space:nowrap; }
 summary { cursor:pointer; font-weight:700; padding:.5rem 0; }
 code { overflow-wrap:anywhere; }
 canvas { display:block; width:100%; height:auto; background:#f6f8f1; border:1px solid #c6d4bd; }
+.cred { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.86em;
+  background:#eef3e8; border:1px solid #c6d4bd; border-radius:.3rem; padding:.1rem .32rem; overflow-wrap:anywhere; }
+.cred-line { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+.queue-list { display:grid; gap:.6rem; }
+.queue-item { border:1px solid #d7e0d1; border-radius:.4rem; padding:.6rem .7rem; background:#fbfcf6; min-width:0; }
+.queue-item p { margin-bottom:.35rem; }
+.cred-card { border:1px solid #b9cdb2; background:#f2f7ee; border-radius:.4rem; padding:.55rem .7rem; margin-top:.4rem; }
+.cred-row { margin-bottom:.2rem; }
+.supplement-case { border-top:1px dashed #c6d4bd; padding-top:.6rem; margin-top:.6rem; }
+.pending-evidence { border-left:.24rem solid #aa601b; background:#fff1d8; padding:.6rem .7rem; border-radius:.3rem; margin-top:.5rem; }
+.pending-evidence .cred-line { margin-top:.3rem; }
+.recovery { border-color:#9fb894; }

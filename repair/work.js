@@ -5,7 +5,8 @@ import { draw } from '../inspection/audit.js';
 import { count, member, memo, need, requireVersion } from './rules.js';
 
 export function blank() {
-  return { revision: 0, day: 0, nextCase: 1, nextSample: 1, observations: {}, cases: {}, samples: {}, inspections: {}, events: [] };
+  return { revision: 0, day: 0, nextCase: 1, nextSample: 1, nextSupplement: 1,
+    observations: {}, cases: {}, samples: {}, inspections: {}, supplements: {}, events: [] };
 }
 function authorization(actor, expected) {
   need(actor === expected, 'scope', '该岗位不能办理此动作', 403);
@@ -68,15 +69,59 @@ function assign(state, raw) {
   return { case: work.id, reach: work.reach, deadline: work.deadline, owner: work.caretaker };
 }
 
-function repair(state, raw) {
+function repair(state, raw, ref) {
   const work = member(state.cases, raw.id, '案卷');
   phase(work, 'assigned');
   authorization(raw.actor, work.caretaker);
   const attempt = { day: raw.day, actor: raw.actor, evidence: evidence(raw),
-    reading: count(raw.reading, '实修读数', 0, 300), inspect: null };
+    reading: count(raw.reading, '实修读数', 0, 300), inspect: null, ref: ref ?? null, addenda: [] };
   work.attempts.push(attempt);
   work.phase = 'test';
-  return { case: work.id, reach: work.reach, attempt: work.attempts.length, evidence: attempt.evidence };
+  return { case: work.id, reach: work.reach, attempt: work.attempts.length, evidence: attempt.evidence,
+    credential: ref ?? null };
+}
+
+function supplement(state, raw, ref) {
+  const work = member(state.cases, raw.id, '案卷');
+  authorization(raw.actor, work.caretaker);
+  const index = count(raw.attempt, '关联实修序号', 1, work.attempts.length);
+  const target = work.attempts[index - 1];
+  need(target, 'attempt', '找不到要补充的那次实修', 404);
+  if (typeof raw.targetRef === 'string' && raw.targetRef.trim()) {
+    need(/^[A-Za-z0-9-]{7,80}$/.test(raw.targetRef), 'credential', '目标实修凭据无效', 422);
+    need(!target.ref || target.ref === raw.targetRef, 'link',
+      '补证凭据与所选实修的首次办理编号不一致', 409, { attempt: index });
+  }
+  const day = count(raw.day, '补证现场日', work.opened, 730);
+  let reading = null;
+  if (raw.reading !== undefined && raw.reading !== null && raw.reading !== '') {
+    reading = count(raw.reading, '补证读数', 0, 300);
+  }
+  const id = 'P' + String(state.nextSupplement++).padStart(4, '0');
+  const record = {
+    id, case: work.id, reach: work.reach, attempt: index, credential: ref ?? null,
+    targetCredential: target.ref ?? raw.targetRef ?? null,
+    actor: raw.actor, day, reading, evidence: evidence(raw),
+    classification: 'addendum', status: 'pending', seq: state.revision + 1, review: null,
+  };
+  state.supplements[id] = record;
+  target.addenda ??= [];
+  target.addenda.push(id);
+  // 补证只追加到同一次实修：不改动当时复验结论、案卷状态与通水约束。
+  return { case: work.id, reach: work.reach, attempt: index, supplement: id,
+    classification: 'addendum', status: 'pending', evidence: record.evidence, credential: ref ?? null };
+}
+
+function supplementReview(state, raw) {
+  authorization(raw.actor, 'T1');
+  const record = member(state.supplements, raw.id, '补证');
+  need(record.status === 'pending', 'review', '该补证已经核验，不能重复结论', 409, { status: record.status });
+  const decision = raw.decision;
+  need(decision === 'accept' || decision === 'reject', 'result', '应选择采纳或不采纳补证', 422);
+  const day = count(raw.day, '核验日', state.day, 730);
+  record.status = decision === 'accept' ? 'accepted' : 'rejected';
+  record.review = { actor: raw.actor, day, decision, evidence: evidence(raw), note: memo(raw.note, '核验说明') };
+  return { supplement: record.id, case: record.case, status: record.status };
 }
 
 function verify(state, raw) {
@@ -104,17 +149,22 @@ function sample(state, raw) {
   return { sample: manifest.id, checksum: manifest.checksum, spots: manifest.sample.length };
 }
 
-const commands = { observe, assign, repair, verify, sample, check:decision, end:closeBook };
+const commands = { observe, assign, repair, verify, sample, supplement, 'supplement-review': supplementReview,
+  check:decision, end:closeBook };
 
-export function apply(input, raw) {
-  requireVersion(raw, input);
+export function apply(input, raw, ref = null) {
+  // 补证是迟到的追加依据：它指向稳定的案卷与实修序号，不依赖当前版本，
+  // 因而镇岗复验期间离线积压的补证在联网后仍可按原案送达。
+  if (raw.action !== 'supplement') requireVersion(raw, input);
   member(holders, raw.actor, '办理岗位');
-  const day = count(raw.day, '现场日', input.day, 730);
-  const command = member(commands, raw.action, '工作动作');
+  const action = member(commands, raw.action, '工作动作');
   const note = memo(raw.note, '办理说明');
+  const lateAddendum = raw.action === 'supplement';
+  const day = lateAddendum ? count(raw.day, '补证现场日', 0, 730)
+    : count(raw.day, '现场日', input.day, 730);
   const state = structuredClone(input);
-  const result = command(state, raw);
-  state.day = day;
+  const result = action(state, raw, ref);
+  state.day = lateAddendum ? Math.max(input.day, day) : day;
   state.revision++;
   state.events.push({ seq: state.revision, actor: raw.actor, day, action: raw.action,
     label: journalLabels[raw.action], note, ...result });

@@ -10,7 +10,7 @@ async function render(output, format, template) {
   try {
     const { output:files } = await graph.write({ dir:output, format:'es',
       entryFileNames:'chunks/visit-[hash].js', chunkFileNames:'chunks/[name]-[hash].js',
-      inlineDynamicImports:format === 'single' });
+      inlineDynamicImports:format === 'single', emptyOutDir:true });
     const chunks = files.filter(row => row.type === 'chunk').map(row => ({
       file:'/' + row.fileName, entry:row.isEntry,
       modules:Object.entries(row.modules).filter(([,info]) => info.renderedLength)

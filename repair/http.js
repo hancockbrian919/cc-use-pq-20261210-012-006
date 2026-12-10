@@ -6,9 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { calendar, dayDetails } from '../inspection/calendar.js';
 import { exportCalendar } from '../inspection/workload-export.js';
 import { maintenance } from '../inspection/maintenance.js';
-import { Denied, need } from './rules.js';
+import { Denied, need, requestId } from './rules.js';
 import { openBook } from './storage.js';
-import { caseDetails, catalogs, download, events, fieldHistory, manifest, patrol, town } from './views.js';
+import { caseDetails, catalogs, credentialView, download, events, fieldHistory, fieldSync, manifest, patrol, town } from './views.js';
 
 const front = /^\/(?:field\/[AB]1|town|audit|case|coordination|calendar)?$/;
 const script = /^\/chunks\/[a-zA-Z0-9_-]+\.js$/;
@@ -64,6 +64,14 @@ function query(book, req, res, path, params) {
   }
   if (path === '/api/coordination') return send(res, maintenance(state));
   if (path === '/api/town') return send(res, town(state, number(params,'day')));
+  if (path === '/api/field-sync') return send(res, fieldSync(state, params.get('actor')));
+  if (path === '/api/credential' || path === '/api/receipt') {
+    const ref = params.get('ref') ?? params.get('id') ?? params.get('key') ?? '';
+    requestId(ref);
+    const row = book.receipt(ref);
+    need(row, 'credential', '查不到该凭据的首次办理记录', 404);
+    return send(res, credentialView(row, state));
+  }
   if (path === '/api/case') return send(res, caseDetails(state, id));
   if (path === '/api/books') return send(res, { revision: state.revision, day: state.day, books: catalogs(state) });
   if (path === '/api/book') return send(res, manifest(state,id));

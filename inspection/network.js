@@ -31,6 +31,7 @@ export const clocks = {
 };
 export const journalLabels = {
   observe: '登记巡查', assign: '安排维修', repair: '提交实修', verify: '现场复验', sample: '冻结抽查', check:'登记抽查核验', end:'抽查结案',
+  supplement: '补登原始观察', 'supplement-review': '核验补证',
 };
 
 export function chain(id) {

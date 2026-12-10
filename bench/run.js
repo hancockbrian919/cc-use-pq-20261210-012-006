@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { start } from '../repair/http.js';
-import { windowOf } from './capture.js';
+import { windowOf, chromiumPath } from './capture.js';
+import { recoveryScenario, WIRE_LIMIT } from './recovery.js';
 
 async function query(origin,name,body,key) {
   const response = await fetch(origin + '/api/' + name,body ? {
@@ -124,7 +125,7 @@ async function scenario(browser,mode) {
     await new Promise(done => server.close(done));
   }
 }
-const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH ?? undefined,
+const browser = await chromium.launch({ executablePath:chromiumPath(),
   args:['--no-sandbox','--disable-dev-shm-usage'] });
 try {
   const graph = JSON.parse(await readFile('dist/split/manifest.json','utf8'));
@@ -142,7 +143,12 @@ try {
   assert.ok(split.desk.phases.slice(0,detailed).every(row => !row.script.values.some(asset => asset.path === evidence)));
   assert.ok(split.desk.phases[detailed].script.values.some(asset => asset.path === evidence));
   assert.ok(split.desk.phases[detailed].api.values.some(asset => asset.path === '/api/frozen-evidence'));
+  const recovery = await recoveryScenario(browser, 'split');
+  assert.ok(recovery.budget.totalWire <= WIRE_LIMIT,
+    '断网复验后恢复窗口线路传输 ' + recovery.budget.totalWire + ' 超过 24KiB');
+  assert.equal(recovery.checks.budgetWithin24KiB, true);
   console.log(JSON.stringify({ chromium:browser.version(),
     cold:{ split:light.script.body,single:whole.script.body,splitWire:light.script.wire,singleWire:whole.script.wire },
+    recovery:{ budget:recovery.budget, checks:recovery.checks },
     split,single },null,2));
 } finally { await browser.close(); }
